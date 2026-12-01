@@ -1,7 +1,7 @@
 //! The settings table as plain values: each row's label and what each device's cell says and
 //! does. No egui types in here, only `Tone`.
 
-use super::model::{self, AudioDevice, Control, ControlsEnabled, Device, DeviceRole, DeviceStatus, Display, Edits, LayoutState, Picks, Placement, Snapshot};
+use super::model::{self, AdminWindows, AudioDevice, Control, ControlsEnabled, Device, DeviceRole, DeviceStatus, Display, Edits, LayoutState, Picks, Placement, Snapshot};
 use super::theme::Tone;
 use super::ui::UI_SCALES;
 use crate::audio::BITRATES;
@@ -22,6 +22,9 @@ const ADDRESS_PINNED: &str = "How mesh-kvm starts on this device sets the addres
 const NO_LAYOUT: &str = "The layout shows up once mesh-kvm is running on this device.";
 pub const LOW_LATENCY_TIP: &str =
     "Pauses background Wi-Fi scans on Windows and marks input and sound as high priority. Turn off if this device has trouble moving between Wi-Fi access points.";
+pub const ADMIN_WINDOWS_TIP: &str = "Starts mesh-kvm with administrator rights when you sign in, so the other device's mouse and \
+     keyboard also work in windows opened as administrator, such as G-Helper or RustDesk. Turning it on or off asks for \
+     administrator rights on that device.";
 /// What a dropdown's value ends with.
 pub const DROPDOWN: &str = " \u{25be}";
 
@@ -648,12 +651,38 @@ impl Rows<'_, '_> {
     }
 
     fn startup(&self) -> GroupRows {
-        let rows = vec![self.control_row("Start when this device boots", Control::Autostart, |d, s| self.toggle(d, s, Control::Autostart))];
-        GroupRows { group: Group::Startup, rows, notes: Vec::new() }
+        // Only Windows has administrator windows, so other devices' cells are blank.
+        let admin = |d, s: &DeviceStatus| match &s.admin_windows {
+            Some(_) => Cell { tooltip: Some(ADMIN_WINDOWS_TIP.into()), ..self.toggle(d, s, Control::AdminWindows) },
+            None => Cell::blank(),
+        };
+        let rows = vec![
+            self.control_row("Start when this device boots", Control::Autostart, |d, s| self.toggle(d, s, Control::Autostart)),
+            self.control_row("Control administrator windows", Control::AdminWindows, admin),
+        ];
+        let mut notes = Vec::new();
+        for device in self.order {
+            let Some(admin) = self.status(device).and_then(|s| s.admin_windows.as_ref()) else { continue };
+            if let Some(text) = admin_windows_note(admin) {
+                notes.push(self.note(device, &text, Tone::Dim));
+            }
+        }
+        GroupRows { group: Group::Startup, rows, notes }
     }
 }
 
 const ON: &str = "ON";
+
+/// What to say under Control administrator windows on one device, if anything.
+fn admin_windows_note(admin: &AdminWindows) -> Option<String> {
+    if admin.busy {
+        return Some("Approve the administrator prompt there, with its own mouse or trackpad.".to_string());
+    }
+    if let Some(note) = &admin.note {
+        return Some(note.clone());
+    }
+    (admin.on && !admin.elevated).then(|| "Not running as administrator yet. It will after the next sign-in.".to_string())
+}
 
 /// Which device this is, its network name and its address.
 pub fn device_details(status: &DeviceStatus, here: bool) -> String {
@@ -760,7 +789,22 @@ mod tests {
             "Playback volume", "Level received", "Test sound",
         ]);
         assert_eq!(labels(&g, Group::Games), ["Hold the mouse while a game runs", "Lock the mouse here now"]);
-        assert_eq!(labels(&g, Group::Startup), ["Start when this device boots"]);
+        assert_eq!(labels(&g, Group::Startup), ["Start when this device boots", "Control administrator windows"]);
+    }
+
+    #[test]
+    fn control_administrator_windows_says_what_is_waiting_or_wrong() {
+        let mut admin = AdminWindows::default();
+        assert_eq!(admin_windows_note(&admin), None, "off says nothing");
+        admin.on = true;
+        admin.elevated = true;
+        assert_eq!(admin_windows_note(&admin), None, "on and working says nothing");
+        admin.elevated = false;
+        assert!(admin_windows_note(&admin).unwrap().contains("next sign-in"));
+        admin.note = Some("The administrator prompt was turned down, so nothing changed.".into());
+        assert!(admin_windows_note(&admin).unwrap().contains("turned down"));
+        admin.busy = true;
+        assert!(admin_windows_note(&admin).unwrap().contains("Approve the administrator prompt"));
     }
 
     #[test]

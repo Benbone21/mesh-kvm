@@ -329,6 +329,8 @@ pub struct DeviceStatus {
     pub main_conflict: bool,
     /// Wi-Fi streaming mode and high-priority packets. Missing from a service older than 0.9.3.
     pub low_latency_wifi: Option<bool>,
+    /// Control administrator windows. Only Windows has it, from 0.9.8.
+    pub admin_windows: Option<AdminWindows>,
     /// What the person calls this device: its given name, or else its hostname.
     pub device_name: String,
     pub display_change: DisplayChanges,
@@ -768,6 +770,19 @@ pub fn game_lock_hint(telemetry: &Telemetry) -> Option<String> {
     })
 }
 
+/// Whether mesh-kvm starts with administrator rights, so that it can control windows that run
+/// as administrator.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct AdminWindows {
+    pub on: bool,
+    /// The service has administrator rights now.
+    pub elevated: bool,
+    /// Waiting for the administrator prompt on that device.
+    pub busy: bool,
+    pub note: Option<String>,
+}
+
 /// A setting on one device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Control {
@@ -783,6 +798,7 @@ pub enum Control {
     ClipboardSend,
     ClipboardReceive,
     Autostart,
+    AdminWindows,
 }
 
 fn flag(on: bool) -> f64 {
@@ -805,6 +821,7 @@ impl Control {
             Control::ClipboardSend => flag(d.clipboard.send),
             Control::ClipboardReceive => flag(d.clipboard.receive),
             Control::Autostart => flag(d.autostart),
+            Control::AdminWindows => flag(d.admin_windows.as_ref().is_some_and(|a| a.on)),
         }
     }
 
@@ -826,6 +843,7 @@ impl Control {
             Control::ClipboardSend => json!({ "action": "set_clipboard", "send": on }),
             Control::ClipboardReceive => json!({ "action": "set_clipboard", "receive": on }),
             Control::Autostart => json!({ "action": "set_autostart", "enabled": on }),
+            Control::AdminWindows => json!({ "action": "set_admin_windows", "enabled": on }),
         }
     }
 }
@@ -2379,6 +2397,19 @@ mod tests {
         let newer = LOCAL_JSON.replace(r#""tx_source":0,"#, r#""play_only_on_other":false,"#);
         let d: DeviceStatus = serde_json::from_str(&newer).unwrap();
         assert_eq!(d.audio.play_only_on_other, Some(false));
+    }
+
+    #[test]
+    fn control_administrator_windows_reads_and_writes_the_service_field() {
+        let mut d: DeviceStatus = serde_json::from_str(LOCAL_JSON).unwrap();
+        assert_eq!(d.admin_windows, None, "Debian and older services have no such field");
+        assert_eq!(Control::AdminWindows.read(&d), 0.0);
+        d = serde_json::from_str(&LOCAL_JSON.replacen('{', r#"{"admin_windows":{"on":true,"elevated":false,"busy":false,"note":null},"#, 1)).unwrap();
+        assert_eq!(d.admin_windows, Some(AdminWindows { on: true, ..Default::default() }));
+        assert_eq!(Control::AdminWindows.read(&d), 1.0);
+        assert_eq!(Control::AdminWindows.action(0.0), json!({"action": "set_admin_windows", "enabled": false}));
+        let linux: DeviceStatus = serde_json::from_str(&LOCAL_JSON.replacen('{', r#"{"admin_windows":null,"#, 1)).unwrap();
+        assert_eq!(linux.admin_windows, None, "a Linux service sends null");
     }
 
     #[test]

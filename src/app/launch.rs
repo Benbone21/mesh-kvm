@@ -36,6 +36,14 @@ const VBS_HEAD: &str = "Set WshShell = CreateObject(\"WScript.Shell\")\r\n";
 /// It runs as a copy, as `Run` goes through the shell, which won't start a file called `.old`.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub fn windows_vbs(exe: &str, peer: Option<&str>) -> String {
+    let folder = exe.rsplit_once('\\').map_or("", |(folder, _)| folder);
+    windows_vbs_with_markers(exe, peer, folder)
+}
+
+/// `windows_vbs` for an exe whose update marker is kept in `markers` rather than beside it, as
+/// with the protected copy in Program Files.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn windows_vbs_with_markers(exe: &str, peer: Option<&str>, markers: &str) -> String {
     let service = match peer {
         Some(peer) => format!("--role windows --peer {peer}"),
         None => "--role windows".to_string(),
@@ -47,7 +55,7 @@ pub fn windows_vbs(exe: &str, peer: Option<&str>) -> String {
     let watcher = vbs_run(&copy, &format!("{} --tray {service}", crate::update::swap::WATCH_FLAG));
     format!(
         "{VBS_HEAD}Set Fso = CreateObject(\"Scripting.FileSystemObject\")\r\n\
-         If Fso.FileExists(\"{folder}\\{marker}\") And Fso.FileExists(\"{aside}\") Then\r\n\
+         If Fso.FileExists(\"{markers}\\{marker}\") And Fso.FileExists(\"{aside}\") Then\r\n\
          Fso.CopyFile \"{aside}\", \"{copy}\", True\r\n\
          {watcher}WScript.Quit\r\nEnd If\r\n{}{}",
         vbs_run(exe, &service),
@@ -405,6 +413,11 @@ impl ServiceHost for ThisDevice {
     }
 
     fn start_detached(&self) -> Result<(), String> {
+        // The protected copy starts through its task, which gives it administrator rights.
+        #[cfg(target_os = "windows")]
+        if crate::platform::admin::is_on() && crate::platform::admin::start_task().is_ok() {
+            return Ok(());
+        }
         // Never with no arguments: on Windows that is a double-click, which opens the window too.
         spawn_with(&["--role", crate::platform::ROLE], &[]).map_err(|e| e.to_string())
     }

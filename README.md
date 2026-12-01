@@ -96,8 +96,15 @@ Each device has its own switches in the table. They read ON or OFF. If a device 
 - Send clipboard and Receive clipboard choose which way the clipboard travels: text, images and files. Copied files move as soon as you copy them, up to 2 GB per copy, and the last two copies stay in a `received` folder beside the settings. If an app takes more than 2 seconds to hand over what it copied, a note says so, the copy goes when the app finishes, and a copy from anywhere else still works meanwhile.
 - Low-latency Wi-Fi, under INPUT, pauses background Wi-Fi scans on Windows and marks input and sound as high priority. It's on by default. See [Low-latency Wi-Fi](#low-latency-wi-fi).
 - Start when this device boots controls starting at login or boot. With it off, the tray still appears at login on Debian, but the service waits until you open the app.
+- Control administrator windows, on Windows only, starts mesh-kvm with administrator rights at sign-in. Windows won't let an ordinary program move the mouse or type into a window that runs as administrator, such as G-Helper or RustDesk, so without it the other device loses control while one of those is in front. See [Administrator windows](#administrator-windows).
 
 Changes take effect straight away and are kept when mesh-kvm restarts.
+
+### Administrator windows
+
+Turning on Control administrator windows asks for administrator rights once, on the laptop itself: approve the prompt with the laptop's own mouse or trackpad. mesh-kvm then copies itself to `C:\Program Files\mesh-kvm`, where only an administrator can change it, and adds a scheduled task called `mesh-kvm` that starts that copy with administrator rights when you sign in, with no prompt. It restarts straight away, so the app window closes once. A task that ran the copy in your own folder would let any program that replaced it get administrator rights, which is why it uses a protected copy.
+
+While it's on, Start when this device boots stays on, updates replace the protected copy, and reinstalling with `mesh-kvm-setup.exe` asks for administrator rights to bring it up to date. Turning it off asks again, removes the task and the copy, and starts mesh-kvm from your own folder without administrator rights. Uninstalling removes them too.
 
 ## Audio
 
@@ -305,7 +312,7 @@ Ctrl+Alt+F11 still switches focus when mouse or keyboard sharing is off, so it i
 ## Limits
 
 - On Windows, Play only on the other device sends every app's sound. It can't send just one output and mute it, because a mute silences a recording of that output.
-- The Windows lock screen and UAC prompts can't be controlled remotely. Use the laptop's own keyboard and trackpad for those.
+- The Windows lock screen and UAC prompts can't be controlled remotely, even with Control administrator windows on. Use the laptop's own keyboard and trackpad for those.
 - Packet sizes and timing still show when someone is typing, and nothing stops a program on the same device calling the local API. See [What is and isn't protected](#what-is-and-isnt-protected).
 - Of updates, the other device can only ask for a download that has already passed its checks to be installed.
 - A Windows update that's cut short is put right by the login script, which only exists with Start mesh-kvm when this device boots on. With that off, if the laptop restarts in the minute and a half after the swap and the new exe doesn't work, running `mesh-kvm-setup.exe` again is the way back by hand.

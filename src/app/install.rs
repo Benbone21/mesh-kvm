@@ -13,9 +13,16 @@ pub fn aside_path(installed: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// `%LOCALAPPDATA%\mesh-kvm\mesh-kvm.exe` (falling back to `%APPDATA%`).
+/// The copy that runs: the protected one in Program Files while Control administrator windows is
+/// on, and otherwise the one in the person's own folder.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub fn installed_exe() -> Option<PathBuf> {
+    crate::platform::admin::admin_exe().or_else(user_exe)
+}
+
+/// `%LOCALAPPDATA%\mesh-kvm\mesh-kvm.exe` (falling back to `%APPDATA%`), where the setup puts it.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn user_exe() -> Option<PathBuf> {
     let base = std::env::var("LOCALAPPDATA").or_else(|_| std::env::var("APPDATA")).ok()?;
     Some(PathBuf::from(base).join("mesh-kvm").join("mesh-kvm.exe"))
 }

@@ -206,6 +206,12 @@ Section "Uninstall"
   StrCpy $0 "$INSTDIR\mesh-kvm.exe"
   !insertmacro StopMeshKvm
 
+  ; Control administrator windows leaves a copy in Program Files and a sign-in task, which only an
+  ; administrator can remove, so this asks for administrator rights.
+  ${If} ${FileExists} "$PROGRAMFILES64\mesh-kvm\mesh-kvm.exe"
+    ExecShellWait "runas" "$INSTDIR\mesh-kvm.exe" "--admin-windows remove" SW_HIDE
+  ${EndIf}
+
   Delete "$INSTDIR\mesh-kvm.exe"
   Delete "$INSTDIR\mesh-kvm.exe.old"
   Delete "$INSTDIR\mesh-kvm.exe.old.stale"
@@ -214,6 +220,7 @@ Section "Uninstall"
   Delete "$INSTDIR\mesh-kvm-recover.exe"
   Delete "$INSTDIR\update-pending.json"
   Delete "$INSTDIR\update-note.txt"
+  Delete "$INSTDIR\admin-note.txt"
   RMDir /r "$INSTDIR\updates"
   Delete "$SMPROGRAMS\mesh-kvm.lnk"
   Delete "$SMPROGRAMS\mesh-kvm.vbs"

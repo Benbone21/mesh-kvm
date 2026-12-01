@@ -1211,6 +1211,12 @@ pub fn studio_handler(
                         "set_autostart" => {
                             platform.set_autostart(val.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true));
                         }
+                        "set_admin_windows" => {
+                            #[cfg(target_os = "windows")]
+                            return Some(crate::platform::admin::request(val.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false)));
+                            #[cfg(not(target_os = "windows"))]
+                            return Some(r#"{"ok":false,"error":"Only Windows has administrator windows."}"#.to_string());
+                        }
                         // Focus / panic / game lock are layout-wide actions; accept them here too
                         "toggle_focus" | "panic" | "toggle_game_lock" => {
                             apply_layout_action(&state, platform.as_ref(), act);
@@ -1284,6 +1290,7 @@ fn local_status(g: &SharedSpatialState, platform: &dyn Platform, displays: &Disp
         "cursor": [g.telemetry.cursor_x, g.telemetry.cursor_y],
         "cursor_hidden": crate::input::cursor_hidden(),
         "autostart": platform.autostart_enabled(),
+        "admin_windows": admin_windows_status(),
         "input_devices": platform.input_devices(),
         "audio": crate::settings::audio_status_json(),
         "display_change": displays.status_json(),
@@ -1294,6 +1301,14 @@ fn local_status(g: &SharedSpatialState, platform: &dyn Platform, displays: &Disp
     });
     crate::settings::add_toggle_status(&mut status, g.telemetry.main_conflict);
     status
+}
+
+/// Control administrator windows, which only Windows has.
+fn admin_windows_status() -> serde_json::Value {
+    #[cfg(target_os = "windows")]
+    return crate::platform::admin::status_json();
+    #[cfg(not(target_os = "windows"))]
+    serde_json::Value::Null
 }
 
 fn set_main_device(state: &Arc<RwLock<SharedSpatialState>>, val: &serde_json::Value) -> String {

@@ -125,6 +125,11 @@ struct Cli {
     #[arg(long, hide = true)]
     update_watch: bool,
 
+    /// Turn Control administrator windows on, off, or remove it: run with administrator rights
+    #[cfg(target_os = "windows")]
+    #[arg(long, hide = true, value_parser = ["on", "off", "remove"])]
+    admin_windows: Option<String>,
+
     /// The service a watcher waits for before it starts the new one
     #[cfg(target_os = "windows")]
     #[arg(long, hide = true)]
@@ -272,6 +277,11 @@ fn main() {
     if cli.update_watch {
         update::windows::run_watcher();
         return;
+    }
+
+    #[cfg(target_os = "windows")]
+    if let Some(mode) = cli.admin_windows.as_deref().and_then(platform::admin::Mode::parse) {
+        std::process::exit(platform::admin::run_helper(mode));
     }
 
     if cli.licenses {

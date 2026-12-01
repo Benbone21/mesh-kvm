@@ -103,7 +103,10 @@ impl Paths {
         let _ = fs::remove_file(self.failed());
         let _ = fs::remove_file(self.staged());
         let _ = fs::remove_file(self.stale());
-        let _ = fs::remove_file(self.folder.join(RECOVERY_EXE));
+        // The login script puts the recovery copy beside the installed exe.
+        if let Some(dir) = self.installed.parent() {
+            let _ = fs::remove_file(dir.join(RECOVERY_EXE));
+        }
     }
 }
 
@@ -498,7 +501,7 @@ mod tests {
     fn what_a_recovery_left_behind_is_cleared_at_a_later_start() {
         let paths = paths("leftovers");
         fs::create_dir_all(&paths.folder).unwrap();
-        for file in [paths.failed(), paths.staged(), paths.stale(), paths.folder.join(RECOVERY_EXE)] {
+        for file in [paths.failed(), paths.staged(), paths.stale(), paths.installed.with_file_name(RECOVERY_EXE)] {
             fs::write(&file, "x").unwrap();
             paths.clear_failed();
             assert!(!file.exists(), "{}", file.display());

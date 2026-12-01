@@ -73,10 +73,15 @@ impl Platform for WindowsPlatform {
     }
 
     fn autostart_enabled(&self) -> bool {
-        startup_vbs_path().is_some_and(|p| p.exists())
+        // Control administrator windows starts it at sign-in through its task.
+        super::admin::is_on() || startup_vbs_path().is_some_and(|p| p.exists())
     }
 
     fn set_autostart(&self, enabled: bool) {
+        if super::admin::is_on() {
+            crate::settings::log_note("Start when this device boots stays on while Control administrator windows is on.");
+            return;
+        }
         let marker = crate::settings::autostart_disabled_marker();
         if enabled {
             let _ = fs::remove_file(&marker);
@@ -332,13 +337,18 @@ fn install_launchers() {
     if !crate::update::windows::swap_pending() {
         install::clear_stale(&installed_exe);
     }
-    write_launchers(&installed_exe, None);
+    write_launchers_for(&installed_exe, super::admin::is_on());
     note_installed_version();
 }
 
 /// `--install-launchers`, which `mesh-kvm-setup.exe` runs once it has put the exe in place:
 /// starting at sign-in on or off, the Start menu entry, and the login script to match.
 pub fn install_for_setup(autostart: Option<bool>) -> Result<(), String> {
+    // With Control administrator windows on, the setup has only replaced the copy in the person's
+    // folder. The protected copy is brought up to date from it, which asks for administrator rights.
+    if super::admin::is_on() {
+        return refresh_admin_copy();
+    }
     let installed_exe = crate::app::install::installed_exe().ok_or("Couldn't find where mesh-kvm is installed.")?;
     if !installed_exe.exists() {
         return Err(format!("mesh-kvm isn't installed at {}.", installed_exe.display()));
@@ -354,9 +364,19 @@ pub fn install_for_setup(autostart: Option<bool>) -> Result<(), String> {
         }
         None => {}
     }
-    write_launchers(&installed_exe, None);
+    write_launchers_for(&installed_exe, false);
     note_installed_version();
     Ok(())
+}
+
+fn refresh_admin_copy() -> Result<(), String> {
+    let exe = crate::app::launch::running_exe().map_err(|e| format!("Couldn't find this exe: {e}"))?;
+    match super::admin::run_elevated(&exe, &format!("{} on", super::admin::FLAG)) {
+        Ok(0) => Ok(()),
+        _ => Err("mesh-kvm was installed, but the copy that runs as administrator wasn't brought up to date. \
+             Turn Control administrator windows off and on again in the app."
+            .to_string()),
+    }
 }
 
 /// Where `mesh-kvm-setup.exe` lists mesh-kvm among the installed apps.
@@ -377,7 +397,18 @@ fn note_installed_version() {
     }
 }
 
-fn write_launchers(installed_exe: &Path, peer: Option<&str>) {
+/// The launchers for `installed_exe`. With Control administrator windows on, the task starts it
+/// at sign-in, so there's no Startup script, and the protected login script is kept up to date.
+pub fn write_launchers_for(installed_exe: &Path, admin: bool) {
+    if admin && super::admin::elevated() {
+        if let Some(folder) = super::admin::admin_folder() {
+            let _ = super::admin::write_login_script(installed_exe, &folder.join(super::admin::LOGIN_SCRIPT));
+        }
+    }
+    write_launchers(installed_exe, None, !admin && !crate::settings::autostart_disabled_marker().exists());
+}
+
+fn write_launchers(installed_exe: &Path, peer: Option<&str>, autostart: bool) {
     let Ok(appdata) = std::env::var("APPDATA") else {
         return;
     };
@@ -397,7 +428,7 @@ fn write_launchers(installed_exe: &Path, peer: Option<&str>) {
         &programs_dir,
         &exe_to_run.to_string_lossy(),
         peer,
-        !crate::settings::autostart_disabled_marker().exists(),
+        autostart,
         &crate::app::launch::make_shortcut,
     );
     if let Some(vbs_path) = login_script {
